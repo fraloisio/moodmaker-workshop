@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoodMaker — Circumplex</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#0a0a0c;
+    --border:rgba(255,255,255,0.07); --border-hi:rgba(255,255,255,0.16);
+    --text:#eeeae4; --text-muted:#666; --text-dim:#2e2e2e;
+    --accent:#c8b4a0; --accent-bright:#e8d5c0;
+    --surface:#131316; --surface2:#1c1c21;
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden;padding-top:64px;}
+
+  /* TOP BAR */
+  #top-bar{
+    position:fixed;top:0;left:0;right:0;z-index:100;height:64px;
+    background:rgba(10,10,12,0.96);backdrop-filter:blur(24px);
+    border-bottom:0.5px solid var(--border);
+    display:flex;align-items:center;padding:0 24px;gap:14px;
+  }
+  #bar-swatch{width:32px;height:32px;border-radius:6px;flex-shrink:0;background:var(--surface2);transition:background 0.4s;}
+  #bar-id{font-family:'DM Mono',monospace;font-size:18px;font-weight:500;letter-spacing:0.06em;color:var(--accent-bright);min-width:44px;flex-shrink:0;}
+  .bar-spacer{flex:1;}
+  .player-controls{display:flex;align-items:center;gap:7px;}
+  .ctrl-btn{
+    background:none;border:0.5px solid var(--border);color:var(--text-muted);
+    width:38px;height:38px;border-radius:50%;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    transition:border-color 0.15s,color 0.15s;font-size:12px;flex-shrink:0;line-height:1;
+  }
+  .ctrl-btn:hover{border-color:var(--border-hi);color:var(--text);}
+  #play-btn{width:42px;height:42px;font-size:13px;background:var(--accent);border-color:transparent;color:#0a0a0c;}
+  #play-btn:hover{background:var(--accent-bright);}
+  #progress-area{display:flex;flex-direction:column;gap:4px;width:240px;flex-shrink:0;}
+  #progress-wrap{height:3px;background:var(--surface2);border-radius:2px;cursor:pointer;}
+  #progress-fill{height:100%;background:var(--accent);border-radius:2px;width:0%;transition:width 0.1s linear;pointer-events:none;}
+  #time-display{font-family:'DM Mono',monospace;font-size:10px;color:var(--text-dim);display:flex;justify-content:space-between;}
+  audio{display:none;}
+
+  /* CANVAS */
+  #stage{width:100%;height:100%;display:flex;align-items:center;justify-content:center;}
+  canvas{display:block;cursor:pointer;}
+</style>
+</head>
+<body>
+
+<div id="top-bar">
+  <div id="bar-swatch"></div>
+  <div id="bar-id">—</div>
+  <div class="bar-spacer"></div>
+  <div class="player-controls">
+    <button class="ctrl-btn" id="prev-btn">
+      <svg width="12" height="12" viewBox="0 0 13 13"><rect x="0" y="0" width="2" height="13" fill="currentColor"/><polygon points="13,0 13,13 3,6.5" fill="currentColor"/></svg>
+    </button>
+    <button class="ctrl-btn" id="play-btn">&#9654;</button>
+    <button class="ctrl-btn" id="next-btn">
+      <svg width="12" height="12" viewBox="0 0 13 13"><polygon points="0,0 0,13 10,6.5" fill="currentColor"/><rect x="11" y="0" width="2" height="13" fill="currentColor"/></svg>
+    </button>
+    <button class="ctrl-btn" id="stop-btn">
+      <svg width="10" height="10" viewBox="0 0 11 11"><rect x="0" y="0" width="11" height="11" fill="currentColor"/></svg>
+    </button>
+  </div>
+  <div id="progress-area">
+    <div id="progress-wrap"><div id="progress-fill"></div></div>
+    <div id="time-display"><span id="time-cur">0:00</span><span id="time-total">0:00</span></div>
+  </div>
+  <audio id="audio-el"></audio>
+</div>
+
+<div id="stage"><canvas id="c"></canvas></div>
+
+<script>
+const SOUNDS = [
+  {id:'A1',name:'Overwhelmed'},{id:'A2',name:'Alarmed'},    {id:'A3',name:'Tense'},
+  {id:'A4',name:'Afraid'},     {id:'A5',name:'Angry'},      {id:'A6',name:'Agitated'},
+  {id:'A7',name:'Distressed'}, {id:'A8',name:'Frustrated'},
+  {id:'B1',name:'Aroused'},    {id:'B2',name:'Astonished'}, {id:'B3',name:'Excited'},
+  {id:'B4',name:'Pumped'},     {id:'B5',name:'Joyful'},     {id:'B6',name:'Cheerful'},
+  {id:'B7',name:'Delighted'},  {id:'B8',name:'Happy'},
+  {id:'C1',name:'Pleased'},    {id:'C2',name:'Serene'},     {id:'C3',name:'Content'},
+  {id:'C4',name:'Satisfied'},  {id:'C5',name:'Relaxed'},    {id:'C6',name:'Calm'},
+  {id:'C7',name:'Drowsy'},     {id:'C8',name:'Sleepy'},
+  {id:'D1',name:'Numb'},       {id:'D2',name:'Tired'},      {id:'D3',name:'Droopy'},
+  {id:'D4',name:'Bored'},      {id:'D5',name:'Gloomy'},     {id:'D6',name:'Sad'},
+  {id:'D7',name:'Depressed'},  {id:'D8',name:'Miserable'},
+];
+
+// ── OKLCH ────────────────────────────────────────────────────────
+function hexToLinear(hex){return[1,3,5].map(i=>{const c=parseInt(hex.slice(i,i+2),16)/255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);});}
+function linearToOklch(r,g,b){const l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b),L=0.2104542553*l+0.7936177850*m-0.0040720468*s,a=1.9779984951*l-2.4285922050*m+0.4505937099*s,bv=0.0259040371*l+0.7827717662*m-0.8086757660*s;return[L,Math.sqrt(a*a+bv*bv),(Math.atan2(bv,a)*180/Math.PI+360)%360];}
+const hexToOklch=hex=>linearToOklch(...hexToLinear(hex));
+function oklchToHex(L,C,H){const hr=H*Math.PI/180,a=C*Math.cos(hr),bv=C*Math.sin(hr),lc=L+0.3963377774*a+0.2158037573*bv,mc=L-0.1055613458*a-0.0638541728*bv,sc=L-0.0894841775*a-1.2914855480*bv,lr=lc*lc*lc,mr=mc*mc*mc,sr=sc*sc*sc,g=v=>{v=Math.max(0,Math.min(1,v));return Math.round((v<=0.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-0.055)*255).toString(16).padStart(2,'0');};return'#'+g(4.0767416621*lr-3.3077115913*mr+0.2309699292*sr)+g(-1.2684380046*lr+2.6097574011*mr-0.3413193965*sr)+g(-0.0041960863*lr-0.7034186147*mr+1.7076147010*sr);}
+function lerpHue(h0,h1,t){let d=h1-h0;if(d>180)d-=360;if(d<-180)d+=360;return h0+d*t;}
+function straightScale(s,e,n){const[L0,C0,H0]=hexToOklch(s),[L1,C1,H1]=hexToOklch(e);return Array.from({length:n},(_,i)=>{const t=i/(n-1);return oklchToHex(L0+(L1-L0)*t,C0+(C1-C0)*t,lerpHue(H0,H1,t));});}
+function piecewise(anchors,counts){const r=[];for(let i=0;i<anchors.length-1;i++){const[L0,C0,H0]=hexToOklch(anchors[i]),[L1,C1,H1]=hexToOklch(anchors[i+1]);const st=counts[i];for(let j=0;j<st;j++){const t=j/st;r.push(oklchToHex(L0+(L1-L0)*t,C0+(C1-C0)*t,lerpHue(H0,H1,t)));}}r.push(anchors[anchors.length-1]);return r;}
+function wcagLum(hex){const[r,g,b]=hexToLinear(hex);return 0.2126*r+0.7152*g+0.0722*b;}
+function bestText(hex){const bg=wcagLum(hex);return(1.05/(bg+0.05))>=((bg+0.05)/0.05)?'#ffffff':'#000000';}
+
+const scaleA=straightScale('#c50067','#c40026',8);
+const scaleB=straightScale('#d7460d','#c8d400',8);
+const scaleC=piecewise(['#a2c500','#4da619','#00b090'],[3,4]);
+const scaleD=straightScale('#009db1','#6c005f',8);
+['A','B','C','D'].forEach((l,qi)=>{
+  const scale=[scaleA,scaleB,scaleC,scaleD][qi];
+  scale.forEach((c,i)=>{
+    const s=SOUNDS.find(s=>s.id===l+(i+1));
+    s._bg=c; s._fg=bestText(c);
+  });
+});
+
+// ── Canvas pie ───────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+let W, H, cx, cy, R, rInner;
+let currentIdx = -1, isPlaying = false, hoveredIdx = -1;
+
+// Each slice: 360/32 = 11.25 degrees
+// Layout: A starts at 9 o'clock (180°), goes counter-clockwise (up)
+// A1=most extreme=outermost visually → we encode this by drawing A1 at the
+// boundary of the quadrant and A8 closest to the 45° midline of the quadrant.
+// Actually for a pie all slices are equal arcs — just ordered so A1 starts
+// at 180° and we go clockwise: A1→A8 (180°→90°), B1→B8 (90°→0°),
+// C1→C8 (0°→-90°), D1→D8 (-90°→-180°/180°)
+
+const SLICE  = (2 * Math.PI) / 32;
+const GAP    = 0.012; // radians gap between slices
+
+// Map sound index to start angle
+// index 0=A1 starts at 180° going clockwise (negative direction in canvas)
+function sliceAngles(idx) {
+  // Canvas: 0=3 o'clock, clockwise. We want A1 at 9 o'clock going clockwise upward.
+  // A1 at 180° (9 o'clock), then each slice is +SLICE clockwise... 
+  // but we want A going UP from 9 o'clock to 12 o'clock (90° to 180° in math)
+  // Canvas angles: 180° = left, going clockwise means increasing angle in canvas coords
+  // We want: A1 at top-left, B1 at top-right, C1 at bottom-right, D1 at bottom-left
+  // So A occupies 90°–180° (canvas: from PI/2 to PI), going A1=near PI, A8=near PI/2
+  // B: 0–90° (canvas: 0 to PI/2), B1=near 0, B8=near PI/2
+  // C: 270°–360° (canvas: 3PI/2 to 2PI), C1=near 2PI, C8=near 3PI/2  
+  // D: 180°–270° (canvas: PI to 3PI/2), D1=near PI, D8=near 3PI/2
+
+  // Simpler: just place all 32 starting at -PI (left) going clockwise
+  // Order: A1,A2...A8, B1...B8, C1...C8, D1...D8
+  const startAngle = Math.PI + idx * SLICE;
+  return { start: startAngle + GAP/2, end: startAngle + SLICE - GAP/2 };
+}
+
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight - 64;
+  cx = W / 2; cy = H / 2;
+  R      = Math.min(W, H) * 0.46;
+  rInner = R * 0.22;
+  draw();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Draw slices
+  SOUNDS.forEach((s, i) => {
+    const { start, end } = sliceAngles(i);
+    const isActive  = currentIdx === i;
+    const isHovered = hoveredIdx === i;
+
+    const rOuter = isActive ? R * 1.04 : isHovered ? R * 1.02 : R;
+
+    ctx.beginPath();
+    ctx.moveTo(cx + rInner * Math.cos(start), cy + rInner * Math.sin(start));
+    ctx.arc(cx, cy, rOuter, start, end);
+    ctx.arc(cx, cy, rInner, end, start, true);
+    ctx.closePath();
+    ctx.fillStyle = s._bg;
+    ctx.fill();
+
+    // Thin separator line (slightly darker)
+    ctx.beginPath();
+    ctx.moveTo(cx + rInner * Math.cos(start), cy + rInner * Math.sin(start));
+    ctx.lineTo(cx + R * Math.cos(start), cy + R * Math.sin(start));
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // ID label — rotated along the slice midpoint
+    const midAngle = (start + end) / 2;
+    const labelR   = rInner + (R - rInner) * 0.55;
+    const lx = cx + labelR * Math.cos(midAngle);
+    const ly = cy + labelR * Math.sin(midAngle);
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    // Rotate text to read outward from center
+    let textAngle = midAngle + Math.PI / 2;
+    // Flip text for bottom half so it reads right-side up
+    if (midAngle > Math.PI / 2 && midAngle < 3 * Math.PI / 2) {
+      textAngle += Math.PI;
+    }
+    ctx.rotate(textAngle);
+    ctx.font = `500 ${Math.max(11, R * 0.035)}px 'DM Mono', monospace`;
+    ctx.fillStyle = s._fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.id, 0, 0);
+    ctx.restore();
+
+    // Wave bars on active slice
+    if (isActive) {
+      const wR = rInner + (R - rInner) * 0.25;
+      const wx = cx + wR * Math.cos(midAngle);
+      const wy = cy + wR * Math.sin(midAngle);
+      // small pulsing dot
+      ctx.beginPath();
+      ctx.arc(wx, wy, 3, 0, Math.PI * 2);
+      ctx.fillStyle = s._fg;
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(Date.now() / 200);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  });
+
+  // Center hole
+  ctx.beginPath();
+  ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
+  ctx.fillStyle = '#0a0a0c';
+  ctx.fill();
+
+  // Axis lines through center hole
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath(); ctx.moveTo(cx - rInner, cy); ctx.lineTo(cx - R * 1.05, cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx + rInner, cy); ctx.lineTo(cx + R * 1.05, cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, cy - rInner); ctx.lineTo(cx, cy - R * 1.05); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, cy + rInner); ctx.lineTo(cx, cy + R * 1.05); ctx.stroke();
+
+  // Axis labels
+  const fs = Math.max(9, R * 0.028);
+  ctx.font = `400 ${fs}px 'DM Mono', monospace`;
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '0.1em';
+  ctx.fillText('ACTIVATED',   cx,         cy - R * 1.12);
+  ctx.fillText('DEACTIVATED', cx,         cy + R * 1.12);
+  ctx.fillText('UNPLEASANT',  cx - R * 1.14, cy);
+  ctx.fillText('PLEASANT',    cx + R * 1.14, cy);
+
+  // Quadrant labels (subtle, diagonal)
+  ctx.font = `italic 400 ${Math.max(10, R * 0.03)}px 'DM Serif Display', serif`;
+  ctx.fillStyle = 'rgba(255,255,255,0.1)';
+  const qlR = rInner * 1.6;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('A', cx - qlR * 0.7, cy - qlR * 0.7);
+  ctx.fillText('B', cx + qlR * 0.7, cy - qlR * 0.7);
+  ctx.fillText('C', cx + qlR * 0.7, cy + qlR * 0.7);
+  ctx.fillText('D', cx - qlR * 0.7, cy + qlR * 0.7);
+
+  if (isPlaying) requestAnimationFrame(draw);
+}
+
+// Hit detection
+function getSliceAt(mx, my) {
+  const dx = mx - cx, dy = my - cy;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  if (dist < rInner || dist > R) return -1;
+  let angle = Math.atan2(dy, dx);
+  if (angle < 0) angle += 2 * Math.PI;
+  // Normalize to our layout: slices start at PI
+  let norm = angle - Math.PI;
+  if (norm < 0) norm += 2 * Math.PI;
+  return Math.floor(norm / SLICE) % 32;
+}
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const prev = hoveredIdx;
+  hoveredIdx = getSliceAt(e.clientX - rect.left, e.clientY - rect.top);
+  canvas.style.cursor = hoveredIdx >= 0 ? 'pointer' : 'default';
+  if (hoveredIdx !== prev) draw();
+});
+
+canvas.addEventListener('mouseleave', () => { hoveredIdx = -1; draw(); });
+
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  const idx  = getSliceAt(e.clientX - rect.left, e.clientY - rect.top);
+  if (idx < 0) return;
+  if (currentIdx === idx) togglePlay();
+  else loadSound(idx, true);
+});
+
+// ── Player ───────────────────────────────────────────────────────
+const audio   = document.getElementById('audio-el');
+const playBtn = document.getElementById('play-btn');
+const fmt = s => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+
+function loadSound(idx, autoplay) {
+  if (idx < 0 || idx >= SOUNDS.length) return;
+  const s = SOUNDS[idx];
+  currentIdx = idx;
+  document.getElementById('bar-id').textContent = s.id;
+  document.getElementById('bar-swatch').style.background = s._bg;
+  audio.src = `sounds/${s.id}.mp3`;
+  audio.load();
+  document.getElementById('progress-fill').style.width = '0%';
+  document.getElementById('time-cur').textContent = '0:00';
+  if (autoplay) {
+    audio.play().then(()=>{ isPlaying=true; playBtn.innerHTML='&#9646;&#9646;'; requestAnimationFrame(draw); }).catch(()=>{});
+  } else {
+    isPlaying=false; playBtn.innerHTML='&#9654;';
+  }
+  draw();
+}
+
+function togglePlay() {
+  if (currentIdx === -1) { loadSound(0, true); return; }
+  if (isPlaying) { audio.pause(); isPlaying=false; playBtn.innerHTML='&#9654;'; draw(); }
+  else { audio.play().then(()=>{ isPlaying=true; playBtn.innerHTML='&#9646;&#9646;'; requestAnimationFrame(draw); }).catch(()=>{}); }
+}
+
+document.getElementById('play-btn').addEventListener('click', togglePlay);
+document.getElementById('stop-btn').addEventListener('click', () => {
+  audio.pause(); audio.currentTime=0;
+  isPlaying=false; playBtn.innerHTML='&#9654;';
+  document.getElementById('progress-fill').style.width='0%';
+  document.getElementById('time-cur').textContent='0:00';
+  draw();
+});
+document.getElementById('prev-btn').addEventListener('click', () => loadSound(currentIdx-1, isPlaying));
+document.getElementById('next-btn').addEventListener('click', () => loadSound(currentIdx+1, isPlaying));
+
+audio.addEventListener('timeupdate', () => {
+  if (!audio.duration) return;
+  document.getElementById('progress-fill').style.width = ((audio.currentTime/audio.duration)*100)+'%';
+  document.getElementById('time-cur').textContent = fmt(audio.currentTime);
+});
+audio.addEventListener('loadedmetadata', () => { document.getElementById('time-total').textContent = fmt(audio.duration); });
+audio.addEventListener('ended', () => { isPlaying=false; playBtn.innerHTML='&#9654;'; document.getElementById('progress-fill').style.width='100%'; draw(); });
+
+document.getElementById('progress-wrap').addEventListener('click', e => {
+  if (!audio.duration) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  audio.currentTime = ((e.clientX-r.left)/r.width)*audio.duration;
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key==='ArrowRight') loadSound(currentIdx+1, isPlaying);
+  if (e.key==='ArrowLeft')  loadSound(currentIdx-1, isPlaying);
+  if (e.key===' ') { e.preventDefault(); togglePlay(); }
+});
+
+window.addEventListener('resize', resize);
+resize();
+</script>
+</body>
+</html>

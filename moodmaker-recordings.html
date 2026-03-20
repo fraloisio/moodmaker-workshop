@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoodMaker Recordings</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#0a0a0c; --surface:#131316; --surface2:#1c1c21;
+    --border:rgba(255,255,255,0.07); --border-hi:rgba(255,255,255,0.16);
+    --text:#eeeae4; --text-muted:#777; --text-dim:#3a3a3a;
+    --accent:#c8b4a0; --accent-bright:#e8d5c0;
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding-top:68px;}
+
+  /* TOP BAR */
+  #top-bar{
+    position:fixed;top:0;left:0;right:0;z-index:100;height:68px;
+    background:rgba(10,10,12,0.96);backdrop-filter:blur(24px);
+    border-bottom:0.5px solid var(--border);
+    display:flex;align-items:center;padding:0 24px;gap:14px;
+  }
+  #bar-swatch{width:34px;height:34px;border-radius:7px;flex-shrink:0;background:var(--surface2);transition:background 0.35s;}
+  #bar-id{font-family:'DM Mono',monospace;font-size:20px;font-weight:500;letter-spacing:0.06em;color:var(--accent-bright);min-width:48px;flex-shrink:0;}
+  #bar-status{font-family:'DM Mono',monospace;font-size:11px;color:var(--text-muted);letter-spacing:0.08em;display:flex;align-items:center;gap:6px;}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--text-dim);flex-shrink:0;transition:background 0.3s;}
+  #bar-status.connected .dot{background:#4caf82;}
+  #bar-status.playing   .dot{background:#4caf82;animation:blink 1s infinite;}
+  #bar-status.error     .dot{background:#e05555;}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
+  .bar-spacer{flex:1;}
+  #vol-wrap{display:flex;align-items:center;gap:8px;font-family:'DM Mono',monospace;font-size:10px;color:var(--text-muted);}
+  #vol-slider{width:72px;accent-color:var(--accent);}
+  #api-wrap{display:flex;gap:8px;align-items:center;}
+  #api-key{
+    background:var(--surface2);border:0.5px solid var(--border);color:var(--text);
+    font-family:'DM Mono',monospace;font-size:11px;padding:7px 12px;border-radius:6px;
+    width:220px;outline:none;transition:border-color 0.15s;
+  }
+  #api-key:focus{border-color:var(--border-hi);}
+  .bar-btn{
+    background:none;border:0.5px solid var(--border-hi);color:var(--accent);
+    font-family:'DM Mono',monospace;font-size:10px;letter-spacing:0.12em;
+    padding:7px 14px;border-radius:6px;cursor:pointer;transition:background 0.15s;white-space:nowrap;
+  }
+  .bar-btn:hover{background:rgba(200,180,160,0.08);}
+  .bar-btn:disabled{opacity:0.35;pointer-events:none;}
+
+  /* HEADER */
+  .page-header{text-align:center;padding:40px 32px 24px;border-bottom:0.5px solid var(--border);}
+  .page-header h1{font-family:'DM Serif Display',serif;font-size:clamp(24px,3.5vw,40px);font-weight:400;color:var(--accent-bright);letter-spacing:-0.02em;}
+  .page-header p{font-size:13px;color:var(--text-muted);margin-top:7px;max-width:500px;margin-inline:auto;line-height:1.65;}
+
+  /* INSTRUCTIONS */
+  .instructions{background:var(--surface);border:0.5px solid var(--border);border-radius:10px;padding:16px 20px;margin:24px auto 0;max-width:1400px;}
+  .instructions h3{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px;}
+  .instructions ol{list-style:none;display:flex;gap:18px;flex-wrap:wrap;}
+  .instructions li{display:flex;gap:8px;font-size:12px;color:var(--text-muted);flex:1;min-width:140px;line-height:1.5;}
+  .step-num{font-family:'DM Mono',monospace;font-size:10px;color:var(--accent);flex-shrink:0;margin-top:1px;}
+
+  /* GRID */
+  #grid-root{padding:24px 24px 120px;max-width:1400px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px;}
+
+  /* TILE */
+  .sound-card{
+    aspect-ratio:1;border-radius:12px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    position:relative;overflow:hidden;
+    transition:transform 0.13s,box-shadow 0.13s;user-select:none;
+  }
+  .sound-card:hover{transform:scale(1.04);box-shadow:0 10px 36px rgba(0,0,0,0.5);z-index:2;}
+  .sound-card.active{transform:scale(1.07);box-shadow:0 18px 56px rgba(0,0,0,0.7);z-index:3;}
+  .card-id-label{font-family:'DM Mono',monospace;font-size:clamp(22px,2.6vw,34px);font-weight:500;letter-spacing:0.03em;position:relative;z-index:1;line-height:1;}
+  .wave-bars{position:absolute;bottom:11px;left:50%;transform:translateX(-50%);display:none;align-items:flex-end;gap:3px;height:13px;}
+  .sound-card.active .wave-bars{display:flex;}
+  .wave-bar{width:3px;border-radius:2px;animation:wav 0.75s ease-in-out infinite alternate;opacity:0.55;}
+  .wave-bar:nth-child(1){animation-delay:0.00s}
+  .wave-bar:nth-child(2){animation-delay:0.12s}
+  .wave-bar:nth-child(3){animation-delay:0.24s}
+  .wave-bar:nth-child(4){animation-delay:0.08s}
+  .wave-bar:nth-child(5){animation-delay:0.20s}
+  @keyframes wav{from{height:3px}to{height:13px}}
+  .pulse-ring{position:absolute;inset:0;border-radius:12px;border:3px solid currentColor;opacity:0;pointer-events:none;}
+  .sound-card.active .pulse-ring{animation:pring 1.7s ease-out infinite;}
+  @keyframes pring{0%{opacity:0.4;transform:scale(0.90)}100%{opacity:0;transform:scale(1.14)}}
+
+  /* PARAMS PANEL */
+  .params-panel{
+    display:none;position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+    z-index:200;background:rgba(10,10,12,0.97);border:0.5px solid var(--border-hi);
+    border-radius:10px;padding:14px 18px;min-width:320px;max-width:500px;
+    backdrop-filter:blur(16px);
+  }
+  .params-panel.visible{display:block;}
+  .params-header{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+  .params-swatch{width:20px;height:20px;border-radius:4px;flex-shrink:0;}
+  .params-title{font-family:'DM Mono',monospace;font-size:12px;color:var(--accent-bright);letter-spacing:0.06em;flex:1;}
+  .params-close{background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px;padding:0 4px;line-height:1;}
+  .params-close:hover{color:var(--text);}
+  .params-body{
+    font-family:'DM Mono',monospace;font-size:10px;color:rgba(200,190,180,0.55);
+    line-height:2;white-space:pre-wrap;word-break:break-word;
+    border:0.5px solid var(--border);border-radius:6px;padding:10px 12px;
+    background:var(--surface);margin-bottom:10px;max-height:160px;overflow-y:auto;
+  }
+  .params-actions{display:flex;gap:8px;}
+  .copy-btn{
+    background:none;border:0.5px solid var(--border-hi);color:var(--accent);
+    font-family:'DM Mono',monospace;font-size:10px;letter-spacing:0.1em;
+    padding:6px 14px;border-radius:6px;cursor:pointer;transition:background 0.15s;flex:1;
+  }
+  .copy-btn:hover{background:rgba(200,180,160,0.08);}
+</style>
+</head>
+<body>
+
+<div id="top-bar">
+  <div id="bar-swatch"></div>
+  <div id="bar-id">—</div>
+  <div id="bar-status"><span class="dot"></span><span id="status-text">disconnected</span></div>
+  <div class="bar-spacer"></div>
+  <div id="vol-wrap">
+    VOL <input type="range" id="vol-slider" min="0" max="100" value="80" step="1">
+    <span id="vol-val">80%</span>
+  </div>
+  <div id="api-wrap">
+    <input type="password" id="api-key" placeholder="AIza… · Lyria API key">
+    <button class="bar-btn" id="connect-btn">CONNECT</button>
+    <button class="bar-btn" id="stop-btn" disabled>STOP</button>
+    <button class="bar-btn" id="reset-ctx-btn" disabled title="Reset Lyria context — clears musical memory">RESET</button>
+    <button class="bar-btn" id="reset-key-btn" title="Clear saved API key">RESET KEY</button>
+  </div>
+</div>
+
+<div class="page-header">
+  <h1>MoodMaker Recordings</h1>
+  <p>Connect Lyria, click a tile to generate music in real time. Click again to stop. Copy the parameter dump for your notes.</p>
+</div>
+
+<div style="padding:0 24px;">
+  <div class="instructions">
+    <h3>How to use</h3>
+    <ol>
+      <li><span class="step-num">01</span>Paste your Lyria API key from aistudio.google.com and hit Connect</li>
+      <li><span class="step-num">02</span>Click any tile — music starts generating immediately</li>
+      <li><span class="step-num">03</span>Record your screen audio with your preferred software</li>
+      <li><span class="step-num">04</span>Copy the parameter dump from the panel below and paste into your notes</li>
+      <li><span class="step-num">05</span>Click the tile again to stop, then pick another</li>
+    </ol>
+  </div>
+</div>
+
+<div id="grid-root"></div>
+
+<div class="params-panel" id="params-panel">
+  <div class="params-header">
+    <div class="params-swatch" id="pp-swatch"></div>
+    <div class="params-title" id="pp-title">—</div>
+    <button class="params-close" id="pp-close">✕</button>
+  </div>
+  <div class="params-body" id="pp-body"></div>
+  <div class="params-actions">
+    <button class="copy-btn" id="pp-copy">COPY PARAMS</button>
+    <button class="copy-btn" id="pp-copy-prompt">COPY PROMPT</button>
+  </div>
+</div>
+
+<script type="module">
+
+// Quadrant mapping:
+// A = High Arousal Negative — A1 most extreme, A8 mildest
+// B = High Arousal Positive — B1 most extreme, B8 mildest
+// C = Low Arousal Positive  — C1 most extreme, C8 mildest
+// D = Low Arousal Negative  — D1 most extreme, D8 mildest
+const SOUNDS = [
+  {id:'A1',q:'an',name:'Overwhelmed',kw:[{text:'noise wall',w:0.90},{text:'distortion',w:0.75},{text:'chaotic polyrhythm',w:0.65},{text:'Noise Music',w:0.60}]},
+  {id:'A2',q:'an',name:'Alarmed',    kw:[{text:'chaotic percussion',w:0.85},{text:'shredding guitar',w:0.70},{text:'frantic',w:0.60},{text:'Breakcore',w:0.55}]},
+  {id:'A3',q:'an',name:'Tense',      kw:[{text:'horror strings',w:0.85},{text:'dissonant brass',w:0.70},{text:'suspense',w:0.55},{text:'Orchestral Score',w:0.50}]},
+  {id:'A4',q:'an',name:'Afraid',     kw:[{text:'tremolo strings',w:0.85},{text:'unsettling',w:0.65},{text:'low rumble',w:0.55},{text:'Witch House',w:0.50}]},
+  {id:'A5',q:'an',name:'Angry',      kw:[{text:'distorted guitar',w:0.85},{text:'driving drums',w:0.65},{text:'aggressive',w:0.50},{text:'Garage Rock',w:0.50}]},
+  {id:'A6',q:'an',name:'Agitated',   kw:[{text:'staccato strings',w:0.80},{text:'glitchy percussion',w:0.65},{text:'industrial',w:0.50},{text:'Drum & Bass',w:0.50}]},
+  {id:'A7',q:'an',name:'Distressed', kw:[{text:'dissonant piano',w:0.80},{text:'irregular rhythm',w:0.60},{text:'dark ambient',w:0.45},{text:'Post-Punk',w:0.45}]},
+  {id:'A8',q:'an',name:'Frustrated', kw:[{text:'tense strings',w:0.75},{text:'minor key',w:0.55},{text:'sparse percussion',w:0.40},{text:'Trip Hop',w:0.40}]},
+  {id:'B1',q:'ap',name:'Aroused',    kw:[{text:'acoustic folk',w:0.70},{text:'fingerpicked guitar',w:0.55},{text:'hopeful',w:0.45},{text:'Indie Folk',w:0.45}]},
+  {id:'B2',q:'ap',name:'Astonished', kw:[{text:'pizzicato strings',w:0.80},{text:'bright marimba',w:0.60},{text:'playful',w:0.45},{text:'Bossa Nova',w:0.50}]},
+  {id:'B3',q:'ap',name:'Excited',    kw:[{text:'driving synth',w:0.80},{text:'handclaps',w:0.65},{text:'upbeat pop',w:0.55},{text:'Indie Pop',w:0.55}]},
+  {id:'B4',q:'ap',name:'Pumped',     kw:[{text:'four on the floor',w:0.85},{text:'punchy bass',w:0.70},{text:'energetic',w:0.55},{text:'EDM',w:0.60}]},
+  {id:'B5',q:'ap',name:'Joyful',     kw:[{text:'brass fanfare',w:0.80},{text:'samba percussion',w:0.65},{text:'celebratory',w:0.55},{text:'Salsa',w:0.55}]},
+  {id:'B6',q:'ap',name:'Cheerful',   kw:[{text:'bright piano',w:0.75},{text:'light percussion',w:0.60},{text:'major key',w:0.50},{text:'Synthpop',w:0.50}]},
+  {id:'B7',q:'ap',name:'Delighted',  kw:[{text:'soaring strings',w:0.80},{text:'full orchestra',w:0.65},{text:'triumphant',w:0.50},{text:'Orchestral Score',w:0.55}]},
+  {id:'B8',q:'ap',name:'Happy',      kw:[{text:'warm acoustic guitar',w:0.80},{text:'gentle strumming',w:0.60},{text:'major key',w:0.45},{text:'Indie Folk',w:0.45}]},
+  {id:'C1',q:'dp',name:'Pleased',    kw:[{text:'warm piano',w:0.75},{text:'gentle melody',w:0.55},{text:'major key',w:0.40},{text:'Piano Ballad',w:0.40}]},
+  {id:'C2',q:'dp',name:'Serene',     kw:[{text:'slow arpeggios',w:0.80},{text:'soft pad',w:0.60},{text:'ambient',w:0.45},{text:'Chillout',w:0.45}]},
+  {id:'C3',q:'dp',name:'Content',    kw:[{text:'fingerpicked acoustic',w:0.80},{text:'warm bass',w:0.60},{text:'gentle',w:0.45},{text:'Indie Folk',w:0.45}]},
+  {id:'C4',q:'dp',name:'Satisfied',  kw:[{text:'soft Rhodes',w:0.80},{text:'tape hiss',w:0.60},{text:'lo-fi',w:0.50},{text:'Lo-Fi Hip Hop',w:0.55}]},
+  {id:'C5',q:'dp',name:'Relaxed',    kw:[{text:'muted trumpet',w:0.80},{text:'brushed drums',w:0.65},{text:'slow jazz',w:0.50},{text:'Acid Jazz',w:0.55}]},
+  {id:'C6',q:'dp',name:'Calm',       kw:[{text:'gentle ocean waves',w:0.85},{text:'warm acoustic guitar',w:0.60},{text:'soft breeze',w:0.50},{text:'Chillout',w:0.45}]},
+  {id:'C7',q:'dp',name:'Drowsy',     kw:[{text:'slow acoustic guitar',w:0.85},{text:'gentle nature sounds',w:0.65},{text:'soft melody',w:0.50},{text:'Lo-Fi Hip Hop',w:0.45}]},
+  {id:'C8',q:'dp',name:'Sleepy',     kw:[{text:'soft music box',w:0.85},{text:'warm pad',w:0.65},{text:'gentle melody',w:0.55},{text:'Chillout',w:0.50}]},
+  {id:'D1',q:'dn',name:'Numb',       kw:[{text:'near silence',w:0.85},{text:'sparse piano',w:0.60},{text:'slow breathing',w:0.50},{text:'Dark Ambient',w:0.50}]},
+  {id:'D2',q:'dn',name:'Tired',      kw:[{text:'slow piano',w:0.75},{text:'sparse melody',w:0.60},{text:'minor key',w:0.50},{text:'Piano Ballad',w:0.45}]},
+  {id:'D3',q:'dn',name:'Droopy',     kw:[{text:'fingerpicked acoustic',w:0.75},{text:'pedal steel',w:0.60},{text:'melancholic',w:0.50},{text:'Alternative Country',w:0.45}]},
+  {id:'D4',q:'dn',name:'Bored',      kw:[{text:'sparse organ',w:0.75},{text:'solo cello',w:0.60},{text:'slow',w:0.45},{text:'Minimal Techno',w:0.45}]},
+  {id:'D5',q:'dn',name:'Gloomy',     kw:[{text:'reverb guitar',w:0.80},{text:'slow cello',w:0.65},{text:'post-rock',w:0.50},{text:'Shoegaze',w:0.50}]},
+  {id:'D6',q:'dn',name:'Sad',        kw:[{text:'descending piano',w:0.85},{text:'minor key',w:0.65},{text:'emotional',w:0.55},{text:'Blues Rock',w:0.50}]},
+  {id:'D7',q:'dn',name:'Depressed',  kw:[{text:'slow string quartet',w:0.85},{text:'unresolved chords',w:0.70},{text:'heavy',w:0.55},{text:'Post-Punk',w:0.55}]},
+  {id:'D8',q:'dn',name:'Miserable',  kw:[{text:'drone',w:0.90},{text:'decaying reverb',w:0.70},{text:'collapsing',w:0.60},{text:'Doom',w:0.60}]},
+];
+
+// ── Lyria params — prompts only, all audio params left to system ──
+function buildParams(s) {
+  const prompts = s.kw.map(k=>({text:k.text, weight:k.w}));
+  return {prompts};
+}
+SOUNDS.forEach(s => { s._p = buildParams(s); });
+
+// ── OKLCH color engine ───────────────────────────────────────────
+function hexToLinear(hex){return[1,3,5].map(i=>{const c=parseInt(hex.slice(i,i+2),16)/255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);});}
+function linearToOklch(r,g,b){const l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b),L=0.2104542553*l+0.7936177850*m-0.0040720468*s,a=1.9779984951*l-2.4285922050*m+0.4505937099*s,bv=0.0259040371*l+0.7827717662*m-0.8086757660*s;return[L,Math.sqrt(a*a+bv*bv),(Math.atan2(bv,a)*180/Math.PI+360)%360];}
+const hexToOklch=hex=>linearToOklch(...hexToLinear(hex));
+function oklchToHex(L,C,H){const hr=H*Math.PI/180,a=C*Math.cos(hr),bv=C*Math.sin(hr),lc=L+0.3963377774*a+0.2158037573*bv,mc=L-0.1055613458*a-0.0638541728*bv,sc=L-0.0894841775*a-1.2914855480*bv,lr=lc*lc*lc,mr=mc*mc*mc,sr=sc*sc*sc,g=v=>{v=Math.max(0,Math.min(1,v));return Math.round((v<=0.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-0.055)*255).toString(16).padStart(2,'0');};return'#'+g(4.0767416621*lr-3.3077115913*mr+0.2309699292*sr)+g(-1.2684380046*lr+2.6097574011*mr-0.3413193965*sr)+g(-0.0041960863*lr-0.7034186147*mr+1.7076147010*sr);}
+function lerpHue(h0,h1,t){let d=h1-h0;if(d>180)d-=360;if(d<-180)d+=360;return h0+d*t;}
+function oklchScale(a,b,n){const[L0,C0,H0]=hexToOklch(a),[L1,C1,H1]=hexToOklch(b);return Array.from({length:n},(_,i)=>{const t=i/(n-1);return oklchToHex(L0+(L1-L0)*t,C0+(C1-C0)*t,lerpHue(H0,H1,t));});}
+function wcagLum(hex){const[r,g,b]=hexToLinear(hex);return 0.2126*r+0.7152*g+0.0722*b;}
+function bestText(hex){const bg=wcagLum(hex);return(1.05/(bg+0.05))>=((bg+0.05)/0.05)?'#ffffff':'#000000';}
+
+// ── Color assignment — continuous circular spectrum ──────────────
+// Piecewise OKLCH so 32 tiles read as one colour wheel.
+// Joins: A8=B1 (#e57000), B8=C1 (#c8d400), C8=D1 (#00a0dd), D8→A1 closes circle.
+function piecewise(anchors, counts) {
+  const result = [];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const [L0,C0,H0] = hexToOklch(anchors[i]);
+    const [L1,C1,H1] = hexToOklch(anchors[i+1]);
+    const steps = counts[i];
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps;
+      result.push(oklchToHex(L0+(L1-L0)*t, C0+(C1-C0)*t, lerpHue(H0,H1,t)));
+    }
+  }
+  result.push(anchors[anchors.length-1]);
+  return result;
+}
+
+// Circular spectrum matching moodmaker-workshop
+function straightScale(start,end,n){
+  const[L0,C0,H0]=hexToOklch(start),[L1,C1,H1]=hexToOklch(end);
+  return Array.from({length:n},(_,i)=>{const t=i/(n-1);return oklchToHex(L0+(L1-L0)*t,C0+(C1-C0)*t,lerpHue(H0,H1,t));});
+}
+const scaleA=straightScale('#c50067','#c40026',8);
+const scaleB=straightScale('#d7460d','#c8d400',8);
+const scaleC=piecewise(['#a2c500','#4da619','#00b090'],[3,4]);
+const scaleD=straightScale('#009db1','#6c005f',8);
+
+const gId=id=>SOUNDS.find(s=>s.id===id);
+scaleA.forEach((c,i)=>{gId('A'+(i+1))._bg=c;});
+scaleB.forEach((c,i)=>{gId('B'+(i+1))._bg=c;});
+scaleC.forEach((c,i)=>{gId('C'+(i+1))._bg=c;});
+scaleD.forEach((c,i)=>{gId('D'+(i+1))._bg=c;});
+SOUNDS.forEach(s=>{s._fg=bestText(s._bg);});
+
+// ── Lyria audio engine ───────────────────────────────────────────
+let session=null, isStreaming=false;
+let audioCtx=null, gainNode=null, nextPlayTime=0;
+
+function ensureAudio(){
+  if(audioCtx)return;
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+  gainNode=audioCtx.createGain();
+  gainNode.gain.value=volNorm();
+  gainNode.connect(audioCtx.destination);
+}
+const volNorm=()=>parseInt(document.getElementById('vol-slider').value,10)/100;
+
+function playPCM(b64){
+  if(!audioCtx)return;
+  try{
+    const bin=atob(b64),u8=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    const i16=new Int16Array(u8.buffer),frames=i16.length/2;
+    const ab=audioCtx.createBuffer(2,frames,48000);
+    const L=ab.getChannelData(0),R=ab.getChannelData(1);
+    for(let i=0;i<frames;i++){L[i]=i16[i*2]/32768;R[i]=i16[i*2+1]/32768;}
+    const src=audioCtx.createBufferSource();
+    src.buffer=ab;src.connect(gainNode);
+    const t=Math.max(audioCtx.currentTime+0.05,nextPlayTime);
+    src.start(t);nextPlayTime=t+ab.duration;
+  }catch(e){console.warn('pcm',e);}
+}
+
+function setStatus(msg,cls=''){
+  const el=document.getElementById('bar-status');
+  el.className=cls;
+  document.getElementById('status-text').textContent=msg;
+}
+
+async function connectLyria(apiKey){
+  setStatus('connecting…');
+  try{
+    const{GoogleGenAI}=await import('https://esm.sh/@google/genai@1.3.0');
+    const client=new GoogleGenAI({apiKey,apiVersion:'v1alpha'});
+    session=await client.live.music.connect({
+      model:'models/lyria-realtime-exp',
+      callbacks:{
+        onmessage(msg){const c=msg?.serverContent?.audioChunks;if(c)for(const x of c)playPCM(x.data);},
+        onerror(e){console.error(e);setStatus('error: '+(e.message||e),'error');session=null;isStreaming=false;stopAllCards();},
+        onclose(){setStatus('disconnected');session=null;isStreaming=false;stopAllCards();},
+      },
+    });
+    setStatus('connected · ready','connected');
+    document.getElementById('connect-btn').textContent='RECONNECT';
+    document.getElementById('stop-btn').disabled=false;
+    document.getElementById('reset-ctx-btn').disabled=false;
+  }catch(err){
+    console.error(err);
+    setStatus('failed: '+(err.message||err),'error');
+    session=null;
+  }
+}
+
+async function startSound(sound){
+  if(!session){setStatus('connect first','error');return;}
+  ensureAudio();
+  if(audioCtx.state==='suspended')await audioCtx.resume();
+  const p=sound._p;
+  try{
+    // Flush previous generation state before loading new params
+    await session.pause();
+    nextPlayTime=0;
+    await session.setWeightedPrompts({weightedPrompts:p.prompts});
+    await session.play();
+    isStreaming=true;
+    setStatus('playing '+sound.id,'playing');
+  }catch(e){console.error(e);setStatus('error: '+e.message,'error');}
+}
+
+async function stopSound(){
+  if(!session)return;
+  try{await session.pause();}catch(e){}
+  isStreaming=false;
+}
+
+// ── UI state ─────────────────────────────────────────────────────
+let activeIdx=-1;
+
+function stopAllCards(){
+  document.querySelectorAll('.sound-card').forEach(c=>c.classList.remove('active'));
+  document.getElementById('bar-id').textContent='—';
+  document.getElementById('bar-swatch').style.background='var(--surface2)';
+  document.getElementById('params-panel').classList.remove('visible');
+  activeIdx=-1;
+  setStatus(session?'connected · ready':'disconnected',session?'connected':'');
+}
+
+function showParams(sound){
+  const p=sound._p;
+  const promptLines = p.prompts.map(pr=>`  "${pr.text}"  ·  ${pr.weight}`).join('\n');
+  const dump=`id           ${sound.id}\nname         ${sound.name}\nprompts\n${promptLines}`;
+  document.getElementById('pp-swatch').style.background=sound._bg;
+  document.getElementById('pp-title').textContent=sound.id+' · '+sound.name;
+  document.getElementById('pp-body').textContent=dump;
+  document.getElementById('params-panel').classList.add('visible');
+  document.getElementById('pp-copy').onclick=()=>{
+    navigator.clipboard.writeText(dump);
+    document.getElementById('pp-copy').textContent='COPIED ✓';
+    setTimeout(()=>document.getElementById('pp-copy').textContent='COPY PARAMS',1500);
+  };
+  document.getElementById('pp-copy-prompt').onclick=()=>{
+    navigator.clipboard.writeText(p.prompts.map(pr=>pr.text).join(', '));
+    document.getElementById('pp-copy-prompt').textContent='COPIED ✓';
+    setTimeout(()=>document.getElementById('pp-copy-prompt').textContent='COPY PROMPT',1500);
+  };
+}
+
+async function handleCardClick(idx){
+  const sound=SOUNDS[idx];
+  if(activeIdx===idx){
+    await stopSound();
+    stopAllCards();
+    return;
+  }
+  if(isStreaming)await stopSound();
+  stopAllCards();
+  activeIdx=idx;
+  document.querySelector(`[data-idx="${idx}"]`).classList.add('active');
+  document.getElementById('bar-id').textContent=sound.id;
+  document.getElementById('bar-swatch').style.background=sound._bg;
+  showParams(sound);
+  await startSound(sound);
+}
+
+// ── Controls ─────────────────────────────────────────────────────
+// Load saved API key on startup
+(()=>{
+  const saved = localStorage.getItem('lyria_api_key');
+  if(saved) document.getElementById('api-key').value = saved;
+})();
+
+document.getElementById('connect-btn').addEventListener('click',()=>{
+  const key=document.getElementById('api-key').value.trim();
+  if(!key){setStatus('paste key first','error');return;}
+  localStorage.setItem('lyria_api_key', key);
+  ensureAudio();
+  connectLyria(key);
+});
+document.getElementById('stop-btn').addEventListener('click',async()=>{
+  await stopSound();
+  stopAllCards();
+});
+
+document.getElementById('reset-ctx-btn').addEventListener('click',async()=>{
+  if(!session) return;
+  try{
+    await session.resetContext();
+    setStatus('context reset','connected');
+  }catch(e){
+    console.error(e);
+    setStatus('reset failed: '+e.message,'error');
+  }
+});
+
+document.getElementById('reset-key-btn').addEventListener('click',()=>{
+  localStorage.removeItem('lyria_api_key');
+  document.getElementById('api-key').value='';
+  setStatus('key cleared','');
+});
+document.getElementById('vol-slider').addEventListener('input',function(){
+  document.getElementById('vol-val').textContent=this.value+'%';
+  if(gainNode)gainNode.gain.value=volNorm();
+});
+document.getElementById('pp-close').addEventListener('click',()=>{
+  document.getElementById('params-panel').classList.remove('visible');
+});
+
+// ── Build grid ────────────────────────────────────────────────────
+const root=document.getElementById('grid-root');
+SOUNDS.forEach((s,idx)=>{
+  const card=document.createElement('div');
+  card.className='sound-card';
+  card.dataset.idx=idx;
+  card.style.cssText=`background:${s._bg};color:${s._fg};`;
+  card.innerHTML=`
+    <span class="card-id-label">${s.id}</span>
+    <div class="pulse-ring"></div>
+    <div class="wave-bars">
+      <div class="wave-bar" style="height:3px;background:${s._fg}"></div>
+      <div class="wave-bar" style="height:7px;background:${s._fg}"></div>
+      <div class="wave-bar" style="height:13px;background:${s._fg}"></div>
+      <div class="wave-bar" style="height:5px;background:${s._fg}"></div>
+      <div class="wave-bar" style="height:9px;background:${s._fg}"></div>
+    </div>
+  `;
+  card.addEventListener('click',()=>handleCardClick(idx));
+  root.appendChild(card);
+});
+
+</script>
+</body>
+</html>
