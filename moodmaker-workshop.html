@@ -245,7 +245,10 @@ document.addEventListener('keydown',e=>{
 
 // ── Build grid ────────────────────────────────────────────────────
 const root=document.getElementById('grid-root');
-SOUNDS.forEach((s,idx)=>{
+// shuffle a copy so original index (for prev/next) stays stable
+const order=[...SOUNDS.keys()];
+for(let i=order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+order.forEach(idx=>{const s=SOUNDS[idx];
   const card=document.createElement('div');
   card.className='sound-card';
   card.dataset.idx=idx;
